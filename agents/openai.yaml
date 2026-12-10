@@ -1,0 +1,4 @@
+interface:
+  display_name: "STL 逆向重建为原生 STEP"
+  short_description: "从扫描网格反求解析曲面和自由曲面，重建可编辑实体并核验精度"
+  default_prompt: "使用 $stl-to-native-step 将附件中的 STL 重建为光滑 STEP 实体，并输出偏差与拓扑验收。"
