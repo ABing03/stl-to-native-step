@@ -1,10 +1,23 @@
-# STL 逆向重建为原生 STEP
+# STL to Native STEP
 
-面向 Codex 的 CAD 逆向工程技能。从 STL 或扫描件 ZIP 识别机械特征、拟合尺寸与截面，再用解析曲面、放样或 B-spline 重建可编辑的 STEP/STP 实体。
+**Turn a scan into CAD you can edit, inspect, and verify.**
 
-## 安装
+A Codex skill for reverse-engineering mechanical parts from STL scans. Rebuild holes, cavities, thin walls, and curved surfaces as native STEP geometry, then verify the exported solid against the original scan.
 
-PowerShell
+[简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Reproduce the demo](#reproduce-the-demo) · [Report an issue](https://github.com/ABing03/stl-to-native-step/issues)
+
+[![GitHub stars](https://img.shields.io/github/stars/ABing03/stl-to-native-step?style=social)](https://github.com/ABing03/stl-to-native-step/stargazers)
+
+![Section comparison of an omitted blind hole and the rebuilt hole](docs/blind-hole-demo.svg)
+
+**A whole-part error metric can miss a missing hole.** In the reproducible blind-hole demo, omitting the hole leaves the whole-part P95 near zero. The hole-region P95 is **4.18 mm**. Rebuilding the hole brings the local P95 down to **0.0016 mm**. [See how the demo is generated](scripts/run_examples.py).
+
+## Quick start
+
+**1. Install the skill.** Clone it into your Codex skills directory.
+
+<details>
+<summary>Windows · PowerShell</summary>
 
 ```powershell
 $skillsRoot = if ($env:CODEX_HOME) { Join-Path $env:CODEX_HOME 'skills' } else { Join-Path $HOME '.codex/skills' }
@@ -12,7 +25,9 @@ New-Item -ItemType Directory -Force $skillsRoot | Out-Null
 git clone https://github.com/ABing03/stl-to-native-step.git (Join-Path $skillsRoot 'stl-to-native-step')
 ```
 
-Bash
+</details>
+<details>
+<summary>macOS / Linux · Bash</summary>
 
 ```bash
 skills_root="${CODEX_HOME:-$HOME/.codex}/skills"
@@ -20,46 +35,56 @@ mkdir -p "$skills_root"
 git clone https://github.com/ABing03/stl-to-native-step.git "$skills_root/stl-to-native-step"
 ```
 
-已有同名技能时，可以先备份原目录，或克隆到临时目录后按文件核对更新。
+</details>
 
-## 在 Codex 中使用
+**2. Attach an STL or a ZIP of scans in Codex.** Include known units, reference dimensions, or critical tolerances if available.
 
-上传 STL 或包含多个 STL 的 ZIP，然后发送：
+**3. Send this prompt.**
 
 ```text
-使用 $stl-to-native-step，把附件逐件逆向重建为光滑、可编辑的 STEP 实体。
-保留孔、槽、内腔和薄壁，按实测特征构建原生 B-Rep。
-逐件导出 STEP 并重新读入检查，同时交付建模参数和整体、关键区域的双向偏差报告。
-缺扫区域请注明推断和复测位置。
+Use $stl-to-native-step to rebuild the attached scans as editable STEP solids.
+Preserve holes, cavities, slots, and thin walls. Use measured geometry to build
+native CAD faces. Export one STEP per part, reopen it for a topology check,
+and report bidirectional deviation globally and around critical features.
+Mark missing scan coverage and state any inferred geometry.
 ```
 
-已知单位、基准尺寸或配合公差时，可在提示词中一并提供。技能驱动 Codex 按零件特征编写和执行建模脚本。仓库中的 Python 工具用于扫描清点、截面拟合、STEP 验收和候选对比。
+## What you get
 
-## 独立运行工具
+| Stage | Output |
+|---|---|
+| Inspect the scan | Part inventory, section contours, measured dimensions, and coverage gaps |
+| Rebuild the CAD | Native B-Rep solids using analytic surfaces, extrusions, lofts, or B-splines as the geometry warrants |
+| Verify the STEP | Solid validity, face types, short edges, and two-way deviation for the whole part and selected regions |
+| Make it repeatable | Exported STEP plus fitted parameters and a rebuild script or editable CAD source |
 
-用 Python 3.9 创建虚拟环境，然后在其中执行 `python -m pip install -r requirements.txt`。所列依赖版本在 Windows Python 3.9 上实测。使用 FreeCAD 构建几何时，仍可用这里的 CadQuery/OCP 脚本复读 STEP。
+Codex generates the reconstruction for each part. The included Python commands handle inspection, fitting, and verification. Manufacturing fits and poorly scanned internal geometry still require appropriate measurement and validation.
+
+## Reproduce the demo
+
+From a clone, use a Python virtual environment. The pinned dependencies were tested on Windows with Python 3.9.
+
+```text
+python -m pip install -r requirements.txt
+python scripts/run_examples.py --output demo_output
+```
+
+The demo generates synthetic STL and STEP files plus `results.json`. It includes a noisy stepped bushing, an omitted blind hole, a rebuilt blind hole, and a scan with no coverage at the hole floor.
+
+### Audit your own STEP
+
+Use the same coordinate frame for the scan and the STEP. For a multi-part ZIP, use `--member` to select the matching scan. Add `--region XMIN YMIN ZMIN XMAX YMAX ZMAX` to measure a small feature separately.
 
 ```text
 python scripts/scan_inventory.py scan.zip --output work/inventory.json
 python scripts/section_profiles.py scan.stl --level 3.2 --fit-tolerance 0.02 --output work/profiles.json
-python scripts/audit_step.py work/part.stp --source scan.stl --self-intersections --output work/audit.json
+python scripts/audit_step.py part.stp --source scan.stl --self-intersections --output work/audit.json
 python scripts/compare_audits.py work/baseline.json work/audit.json --output work/changes.json
-python scripts/run_examples.py --output example_output
 ```
 
-对 ZIP 内单个零件做偏差验收时，加 `--member` 选择成员。旧式中文文件名可加 `--zip-encoding gbk`。小孔、折缝或卡扣可用 `--region` 加测局部双向偏差。比较候选时，两份验收应使用相同扫描、检查区域、尺度和采样设置。
+[Skill instructions](SKILL.md) · [Modeling methods (中文)](references/reconstruction.md) · [Acceptance checks (中文)](references/acceptance.md) · [Refinement workflow (中文)](references/score-improvement.md)
 
-## 验证与适用范围
+## Support the project
 
-- 合成回归包含带噪声与缺扫的阶梯轴套，以及故意漏建盲孔的板件。遗漏盲孔时，整件 P95 仍可接近零，局部 P95 达到 4.18 mm。
-- 在一组三件电极的实际扫描上，按相同内部评分表重新建模和验收，均分从 84.0 提高到 86.7。这个成绩对应当次数据和评分标准。新的工件应按自己的目标公差和缺扫条件验收。
-- STEP 读回检查可确认实体、面类型和代表性布尔操作。涉及制造配合、偏移或流体域抽取时，结合实际软件和关键尺寸另行验证。
-
-## 文档
-
-- [技能入口](SKILL.md)
-- [几何重建方法](references/reconstruction.md)
-- [实测提分流程](references/score-improvement.md)
-- [验收与交付](references/acceptance.md)
-- [合成案例与回归](references/examples.md)
+If this helps you turn a difficult scan into usable CAD, **star the repository** so you can find it again. [Open an issue](https://github.com/ABing03/stl-to-native-step/issues/new) with a shareable sample, the expected geometry, and the failed check if you find a case the workflow misses.
 
